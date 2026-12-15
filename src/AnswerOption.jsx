@@ -1,6 +1,6 @@
 import { Check, X } from 'lucide-react';
 
-const placeholder = '/album-placeholder.svg';
+const placeholder = `${import.meta.env.BASE_URL}album-placeholder.svg`;
 
 export default function AnswerOption({ option, index, chosen, correctTitle, multiArtist, onChoose }) {
   const correct = option.title === correctTitle;

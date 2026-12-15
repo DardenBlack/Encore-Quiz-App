@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Heart, LoaderCircle, Mic2, Search } from 'lucide-react';
 import { ARTISTS } from './quiz';
+import { searchArtists } from './music-client';
 
 export function WishlistButton({ artist, wishlist, onToggle, disabled }) {
   const saved = wishlist.some(a => a.id === artist.id);
@@ -20,9 +21,7 @@ export default function ArtistSearch({ selected, onSelect, wishlist, onToggle, d
     setStatus('loading'); setResults([]); setError('');
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch(`/api/artists?q=${encodeURIComponent(term)}`, { signal: controller.signal });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || 'Artist search failed. Please try again.');
+        const data = await searchArtists(term, { signal: controller.signal });
         if (!controller.signal.aborted) { setResults(data); setStatus('done'); }
       } catch (err) {
         if (!controller.signal.aborted) { setError(err.message); setStatus('error'); }

@@ -4,6 +4,7 @@ import { ArrowUpRight, ArrowRight, Music2, Headphones, Shuffle, Mic2, ListMusic,
 import { GENRES, makeQuestions, shuffle } from './quiz';
 import ArtistSearch, { WishlistButton } from './ArtistSearch';
 import AnswerOption from './AnswerOption';
+import { getTracks } from './music-client';
 import { readWishlist, WISHLIST_KEY } from './wishlist';
 import './styles.css';
 
@@ -120,9 +121,7 @@ function App() {
     try {
       const artists = mode === 'artist' ? [selectedArtist] : mode === 'wishlist' ? shuffle(wishlist).slice(0, 10) : mode === 'playlist' ? GENRES[selection] : ['The Weeknd', 'Queen', 'Dua Lipa', 'Daft Punk'];
       const results = await Promise.allSettled(artists.map(async artist => {
-        const response = await fetch(`/api/tracks?${typeof artist === 'object' ? `artistId=${artist.id}` : `artist=${encodeURIComponent(artist)}`}`);
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error);
+        const data = await getTracks(artist);
         if (mode === 'wishlist' && !data.length) throw new Error(`No playable previews were found for ${artist.name}. Remove them from this mix or try again later.`);
         return data;
       }));

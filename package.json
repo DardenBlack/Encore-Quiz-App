@@ -7,7 +7,9 @@
     "dev": "node server.js",
     "build": "vite build",
     "start": "NODE_ENV=production node server.js",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "preview": "vite preview --host 0.0.0.0",
+    "test:pages": "npm run build && playwright test --config playwright.pages.config.js"
   },
   "keywords": [],
   "author": "",

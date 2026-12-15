@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { artistSearchParams, trackRequest, normalizeArtists, normalizeTracks } from './src/music-catalog.js';
 
 export function createMusicRouter(fetchMusic = fetch) {
   const router = Router();
@@ -20,10 +21,9 @@ export function createMusicRouter(fetchMusic = fetch) {
     const term = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
     if (term.length < 2) return res.status(400).json({ error: 'Enter at least two characters to search for an artist.' });
     try {
-      const query = new URLSearchParams({ term, entity: 'musicArtist', attribute: 'artistTerm', media: 'music', country: 'US', limit: '20' });
+      const query = artistSearchParams(term);
       const data = await load('search', query);
-      const artists = data.results.filter(a => a.artistId && a.artistName).map(a => ({ id: a.artistId, name: a.artistName, genre: a.primaryGenreName || 'Artist', url: a.artistLinkUrl || a.artistViewUrl }));
-      res.json([...new Map(artists.map(a => [a.id, a])).values()]);
+      res.json(normalizeArtists(data));
     } catch {
       res.status(502).json({ error: 'Artist search is unavailable right now. Please try again.' });
     }
@@ -35,12 +35,10 @@ export function createMusicRouter(fetchMusic = fetch) {
     if (req.query.artistId !== undefined && !/^[1-9]\d{0,14}$/.test(artistId)) return res.status(400).json({ error: 'Choose a valid artist from the search results.' });
     if (!artistId && !artist) return res.status(400).json({ error: 'Choose an artist first.' });
     try {
-      const query = artistId
-        ? new URLSearchParams({ id: artistId, entity: 'song', limit: '200', country: 'US' })
-        : new URLSearchParams({ term: artist, entity: 'song', attribute: 'artistTerm', limit: '50', country: 'US', media: 'music' });
-      const data = await load(artistId ? 'lookup' : 'search', query);
-      const tracks = data.results.filter(t => t.previewUrl && t.trackName && t.artistName && (artistId ? String(t.artistId) === artistId : t.artistName.toLowerCase().includes(artist.toLowerCase()))).map(t => ({ id: t.trackId, artistId: t.artistId, title: t.trackName, artist: t.artistName, preview: t.previewUrl, artwork: t.artworkUrl100?.replace('100x100bb', '300x300bb'), url: t.trackViewUrl }));
-      res.json(tracks);
+      const selected = artistId ? { id: artistId } : artist;
+      const { endpoint, params } = trackRequest(selected);
+      const data = await load(endpoint, params);
+      res.json(normalizeTracks(data, selected));
     } catch {
       res.status(502).json({ error: 'The music library is taking a break. Please try again in a moment.' });
     }
