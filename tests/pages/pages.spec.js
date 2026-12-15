@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { existsSync } from 'node:fs';
+import { FEATURED_ARTISTS } from '../../src/featured-artists.js';
 
 const artists = [{ artistId: 101, artistName: 'Adele', primaryGenreName: 'Pop' }, { artistId: 202, artistName: 'Aurora', primaryGenreName: 'Alternative' }];
 function songs(artist) {
@@ -16,7 +17,8 @@ function songs(artist) {
 function catalog(url) {
   const query = new URL(url).searchParams;
   if (query.get('entity') === 'musicArtist') return { results: artists.filter(a => a.artistName.toLowerCase().includes(query.get('term').toLowerCase())) };
-  const artist = artists.find(a => String(a.artistId) === query.get('id')) || { artistId: 303, artistName: query.get('term') };
+  const featured = FEATURED_ARTISTS.find(a => String(a.id) === query.get('id'));
+  const artist = artists.find(a => String(a.artistId) === query.get('id')) || (featured && { artistId: featured.id, artistName: featured.name }) || { artistId: 303, artistName: query.get('term') };
   return { results: songs(artist) };
 }
 
@@ -128,10 +130,119 @@ test('UA language persists and translated playlists work under a repository path
   await expect(page.locator('html')).toHaveAttribute('lang', 'uk');
   await page.getByRole('button', { name: /Знайди свою хвилю/ }).click();
   await page.getByRole('button', { name: /Класика року/ }).click();
-  const request = page.waitForRequest(req => req.url().startsWith('https://itunes.apple.com/search?') && new URL(req.url()).searchParams.get('term') === 'Queen');
+  const request = page.waitForRequest(req => req.url().startsWith('https://itunes.apple.com/lookup?') && new URL(req.url()).searchParams.get('id') === '3296287');
   await page.getByRole('button', { name: 'Почати вікторину' }).click();
   await request;
   await expect(page.getByText('РАУНД 1 ІЗ 10')).toBeVisible();
   await expect(page.locator('.quiz-top')).toContainText('Класика року');
   await expect(page.locator('.answer-artist')).toHaveCount(4);
+});
+
+test('older iOS timeout APIs and Safari DOMException failures still recover through callbacks', async ({ page }) => {
+  const callbacks = [];
+  await page.addInitScript(() => {
+    Object.defineProperty(AbortSignal, 'any', { configurable: true, value: undefined });
+    Object.defineProperty(AbortSignal, 'timeout', { configurable: true, value: undefined });
+    const originalFetch = window.fetch;
+    window.fetch = (url, options) => String(url).startsWith('https://itunes.apple.com/')
+      ? Promise.reject(new DOMException('Load failed', 'NetworkError'))
+      : originalFetch(url, options);
+  });
+  await page.route('https://itunes.apple.com/**', route => {
+    const url = new URL(route.request().url());
+    const callback = url.searchParams.get('callback');
+    callbacks.push(callback);
+    return route.fulfill({ contentType: 'text/javascript', body: `${callback}(${JSON.stringify(catalog(url))});` });
+  });
+  await page.goto('/music-quiz/');
+  await page.getByRole('button', { name: /The artist quiz/ }).click();
+  await page.getByPlaceholder('Search any artist…').fill('Adele');
+  await page.getByRole('button', { name: 'Select Adele', exact: true }).click();
+  await page.getByRole('button', { name: 'Start the quiz' }).click();
+  await expect(page.getByText('ROUND 1 OF 10')).toBeVisible();
+  expect(callbacks).toHaveLength(2);
+  expect(callbacks.every(Boolean)).toBe(true);
+});
+
+test('a stalled fetch gives the callback fallback a fresh timeout', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    window.__stalledSearches = 0;
+    const originalFetch = window.fetch;
+    window.fetch = (url, options) => {
+      if (String(url).includes('itunes.apple.com/search?') && String(url).includes('musicArtist')) {
+        window.__stalledSearches++;
+        return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')), { once: true }));
+      }
+      return originalFetch(url, options);
+    };
+  });
+  await page.route('https://itunes.apple.com/**', route => {
+    const url = new URL(route.request().url());
+    const callback = url.searchParams.get('callback');
+    return callback ? route.fulfill({ contentType: 'text/javascript', body: `${callback}(${JSON.stringify(catalog(url))});` }) : route.fulfill({ json: catalog(url), headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto('/music-quiz/');
+  await page.getByRole('button', { name: /The artist quiz/ }).click();
+  await page.getByPlaceholder('Search any artist…').fill('Adele');
+  await expect.poll(() => page.evaluate(() => window.__stalledSearches)).toBe(1);
+  await page.clock.fastForward(8100);
+  await page.getByRole('button', { name: 'Select Adele', exact: true }).click();
+  await page.getByRole('button', { name: 'Start the quiz' }).click();
+  await expect(page.getByText('ROUND 1 OF 10')).toBeVisible();
+});
+
+test('metadata cache avoids repeat provider requests after refresh', async ({ page }) => {
+  let requests = 0;
+  await page.route('https://itunes.apple.com/**', route => {
+    requests++;
+    return route.fulfill({ json: catalog(route.request().url()), headers: { 'access-control-allow-origin': '*' } });
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.goto('/music-quiz/');
+    await page.getByRole('button', { name: /The artist quiz/ }).click();
+    await page.getByPlaceholder('Search any artist…').fill('Adele');
+    await page.getByRole('button', { name: 'Select Adele', exact: true }).click();
+    await page.getByRole('button', { name: 'Start the quiz' }).click();
+    await expect(page.getByText('ROUND 1 OF 10')).toBeVisible();
+  }
+  expect(requests).toBe(2);
+});
+
+test('provider throttling produces an actionable message without hammering the callback endpoint', async ({ page }) => {
+  let requests = 0;
+  await page.route('https://itunes.apple.com/**', route => {
+    requests++;
+    return route.fulfill({ status: 429, json: {}, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto('/music-quiz/');
+  await page.getByRole('button', { name: /The artist quiz/ }).click();
+  await page.getByPlaceholder('Search any artist…').fill('Adele');
+  await expect(page.getByRole('alert')).toContainText('Please wait a minute');
+  expect(requests).toBe(1);
+});
+
+test('mobile search HTTP 403 still allows featured artists and all built-in quiz modes through lookups', async ({ page }) => {
+  let searchRequests = 0;
+  await page.route('https://itunes.apple.com/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/search') {
+      searchRequests++;
+      return route.fulfill({ status: 403, body: '', headers: { 'access-control-allow-origin': '*' } });
+    }
+    return route.fulfill({ json: catalog(url), headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto('/music-quiz/');
+  await page.getByRole('button', { name: /The artist quiz/ }).click();
+  await page.getByPlaceholder('Search any artist…').fill('Radiohead');
+  await page.getByRole('button', { name: 'Select Radiohead', exact: true }).click();
+  await expect(page.getByText('Live search is unavailable. Showing matching featured artists.')).toBeVisible();
+  await page.getByRole('button', { name: 'Start the quiz' }).click();
+  await expect(page.getByText('ROUND 1 OF 10')).toBeVisible();
+  await page.getByRole('button', { name: 'Leave quiz', exact: true }).click();
+  await page.getByRole('button', { name: 'Leave this quiz', exact: true }).click();
+  await page.getByRole('button', { name: 'Let’s play' }).click();
+  await page.getByRole('button', { name: 'Start the quiz' }).click();
+  await expect(page.getByText('ROUND 1 OF 10')).toBeVisible();
+  expect(searchRequests).toBe(1);
 });

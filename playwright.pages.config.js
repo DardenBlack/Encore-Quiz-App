@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests/pages',
@@ -6,8 +6,11 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:4173',
     headless: true,
-    ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}),
   },
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium', ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) } },
+    { name: 'mobile-safari', use: { ...devices['iPhone 13'], browserName: 'webkit' } },
+  ],
   webServer: {
     command: 'node tests/serve-pages.js',
     url: 'http://localhost:4173/music-quiz/',

@@ -3,6 +3,7 @@ import { Check, Heart, LoaderCircle, Mic2, Search } from 'lucide-react';
 import { ARTISTS } from './quiz';
 import { searchArtists } from './music-client';
 import { useLanguage } from './i18n';
+import { featuredArtist } from './featured-artists';
 export function WishlistButton({
   artist,
   wishlist,
@@ -31,6 +32,7 @@ export default function ArtistSearch({
   const [results, setResults] = useState([]);
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState('');
+  const [featuredOnly, setFeaturedOnly] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const term = query.trim();
@@ -50,7 +52,8 @@ export default function ArtistSearch({
           signal: controller.signal
         });
         if (!controller.signal.aborted) {
-          setResults(data);
+          setResults(data.artists);
+          setFeaturedOnly(Boolean(data.featuredOnly));
           setStatus('done');
         }
       } catch (err) {
@@ -66,6 +69,7 @@ export default function ArtistSearch({
     };
   }, [query, retry]);
   function changeQuery(value) {
+    setFeaturedOnly(false);
     setQuery(value);
     setResults([]);
     setStatus(value.trim().length >= 2 ? 'loading' : 'idle');
@@ -73,7 +77,8 @@ export default function ArtistSearch({
   }
   return <div className="artist-search">
     <label className="search-field"><Search size={18} /><input aria-label={t("Search iTunes artists")} placeholder={t("Search any artist…")} value={query} onChange={e => changeQuery(e.target.value)} maxLength={100} disabled={disabled} />{status === 'loading' && <LoaderCircle className="spin" size={16} />}</label>
-    {!query && <><p className="search-caption">{t("Search the iTunes artist catalog, or try a favorite:")}</p><div className="artist-options">{ARTISTS.map(name => <button type="button" disabled={disabled} key={name} onClick={() => changeQuery(name)}>{name}</button>)}</div></>}
+    {!query && <><p className="search-caption">{t("Search the iTunes artist catalog, or try a favorite:")}</p><div className="artist-options">{ARTISTS.map(name => <button type="button" disabled={disabled} key={name} onClick={() => onSelect(featuredArtist(name))}>{name}</button>)}</div></>}
+    {featuredOnly && <p className="search-caption" role="status">{t('Live search is unavailable. Showing matching featured artists.')}</p>}
     <div className="search-status" role="status" aria-live="polite">{status === 'loading' ? t("Searching iTunes artists…") : status === 'done' && !results.length ? t("No artists found. Try another name or spelling.") : query.trim().length === 1 ? t("Enter at least two characters to search.") : ''}</div>
     {status === 'error' && <div className="search-error" role="alert"><span>{t(error)}</span><button type="button" disabled={disabled} onClick={() => setRetry(n => n + 1)}>{t("Retry search")}</button></div>}
     {!!results.length && <div className="artist-results" aria-label={t("Artist search results")}>{results.map(artist => <div className={`artist-result ${selected?.id === artist.id ? 'is-selected' : ''}`} key={artist.id}>
