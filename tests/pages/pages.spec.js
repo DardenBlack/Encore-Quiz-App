@@ -119,3 +119,19 @@ test('random and playlist quizzes start from the static build', async ({ page })
   await expect(page.getByText('ROUND 1 OF 10')).toBeVisible();
   await expect(page.locator('.answer-artist')).toHaveCount(4);
 });
+
+test('UA language persists and translated playlists work under a repository path', async ({ page }) => {
+  await page.goto('/music-quiz/');
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('ua');
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Мова' })).toHaveValue('ua');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'uk');
+  await page.getByRole('button', { name: /Знайди свою хвилю/ }).click();
+  await page.getByRole('button', { name: /Класика року/ }).click();
+  const request = page.waitForRequest(req => req.url().startsWith('https://itunes.apple.com/search?') && new URL(req.url()).searchParams.get('term') === 'Queen');
+  await page.getByRole('button', { name: 'Почати вікторину' }).click();
+  await request;
+  await expect(page.getByText('РАУНД 1 ІЗ 10')).toBeVisible();
+  await expect(page.locator('.quiz-top')).toContainText('Класика року');
+  await expect(page.locator('.answer-artist')).toHaveCount(4);
+});

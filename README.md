@@ -2,6 +2,8 @@
 
 A responsive music recognition quiz built with React and Vite. Runs locally and as a static GitHub Pages site. No account, API key, or hosted backend required.
 
+The header includes an EN / UA language selector. English is the default; Ukrainian translates the interface, controls, instructions, results, and errors. Your choice is saved on this device. Artist and song names keep their catalog spelling, and switching languages during a quiz preserves progress.
+
 ## Run locally
 
 Requires Node.js 20.19+ or 22.12+ (Node 24 LTS recommended).
