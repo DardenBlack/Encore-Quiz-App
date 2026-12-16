@@ -1,12 +1,5 @@
 export const ARTISTS = ['Taylor Swift', 'The Weeknd', 'Daft Punk', 'Billie Eilish', 'Drake', 'Arctic Monkeys', 'Adele', 'Bruno Mars'];
-export const GENRES = {
-  'Pop hits': ['Taylor Swift', 'Dua Lipa', 'Bruno Mars'],
-  'Indie & alternative': ['Arctic Monkeys', 'Tame Impala', 'The Strokes'],
-  'Hip-hop & R&B': ['Kendrick Lamar', 'SZA', 'Drake'],
-  'Rock classics': ['Queen', 'Fleetwood Mac', 'David Bowie'],
-  'Electronic': ['Daft Punk', 'Calvin Harris', 'Avicii'],
-  'Throwback favorites': ['ABBA', 'Britney Spears', 'Backstreet Boys'],
-};
+export { GENRES } from './genre-catalog.js';
 export function shuffle(items) {
   const result = [...items];
   for (let i = result.length - 1; i > 0; i--) {

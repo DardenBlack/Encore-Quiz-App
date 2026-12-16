@@ -7,6 +7,7 @@ import AnswerOption from './AnswerOption';
 import { getTracks } from './music-client';
 import { readWishlist, WISHLIST_KEY } from './wishlist';
 import { LanguageProvider, LanguageSelector, useLanguage } from './i18n';
+import { FEATURED_ARTISTS, featuredArtist } from './featured-artists';
 import './styles.css';
 const MODES = [{
   id: 'artist',
@@ -54,6 +55,7 @@ function App() {
   const [mode, setMode] = useState('random');
   const [selection, setSelection] = useState('Taylor Swift');
   const [selectedArtist, setSelectedArtist] = useState(null);
+  const [selectedGenreArtists, setSelectedGenreArtists] = useState(() => new Set(GENRES['Pop hits']));
   const [quizConfig, setQuizConfig] = useState({
     mode: 'random',
     label: 'The random mix',
@@ -170,13 +172,29 @@ function App() {
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   });
-  function openMode(id, preset) {
+  function openMode(id, preset, genreArtists) {
     setMode(id);
     setError('');
     setWishlistMessage('');
     if (id === 'artist') setSelectedArtist(typeof preset === 'object' ? preset : selectedArtist?.name === preset ? selectedArtist : null);
-    setSelection(typeof preset === 'object' ? preset.name : preset || (id === 'artist' ? '' : 'Pop hits'));
+    const nextSelection = typeof preset === 'object' ? preset.name : preset || (id === 'artist' ? '' : 'Pop hits');
+    setSelection(nextSelection);
+    if (id === 'playlist') setSelectedGenreArtists(new Set(genreArtists ? genreArtists.filter(name => GENRES[nextSelection].includes(name)) : GENRES[nextSelection]));
     setModal('setup');
+  }
+  function selectGenre(genre) {
+    setSelection(genre);
+    setSelectedGenreArtists(new Set(GENRES[genre]));
+    setWishlistMessage('');
+    setError('');
+  }
+  function toggleGenreArtist(name) {
+    setSelectedGenreArtists(current => {
+      const next = new Set(current);
+      if (next.has(name)) next.delete(name); else next.add(name);
+      return next;
+    });
+    setError('');
   }
   function toggleWishlist(artist) {
     const saved = wishlist.some(a => a.id === artist.id);
@@ -208,31 +226,30 @@ function App() {
       setError('Save at least one artist to start your wishlist mix.');
       return;
     }
+    if (mode === 'playlist' && !selectedGenreArtists.size) {
+      setError('Select at least one artist for your genre quiz.');
+      return;
+    }
     const currentRequest = ++request.current;
     setLoading(true);
     setError('');
     try {
-      const artists = mode === 'artist' ? [selectedArtist] : mode === 'wishlist' ? shuffle(wishlist).slice(0, 10) : mode === 'playlist' ? GENRES[selection] : ['The Weeknd', 'Queen', 'Dua Lipa', 'Daft Punk'];
-      const results = await Promise.allSettled(artists.map(async artist => {
-        const data = await getTracks(artist);
-        if (mode === 'wishlist' && !data.length) throw Object.assign(new Error('No playable previews were found for {artist}. Remove them from this mix or try again later.'), {
-          values: {
-            artist: artist.name
-          }
-        });
-        return data;
-      }));
+      const artists = mode === 'artist' ? [selectedArtist] : mode === 'wishlist' ? shuffle(wishlist).slice(0, 10) : mode === 'playlist' ? shuffle([...selectedGenreArtists]).slice(0, 10) : shuffle(FEATURED_ARTISTS).slice(0, 10);
+      const tracks = await getTracks(artists.length === 1 ? artists[0] : artists);
       if (currentRequest !== request.current) return;
-      if (mode === 'wishlist' && results.some(r => r.status === 'rejected')) throw results.find(r => r.status === 'rejected').reason;
-      const tracks = results.flatMap(r => r.status === 'fulfilled' ? r.value : []);
-      if (!tracks.length) throw new Error(results.find(r => r.status === 'rejected')?.reason?.message || 'No songs found. Try another artist.');
+      if (mode === 'wishlist') {
+        const missing = artists.find(artist => !tracks.some(track => String(track.artistId) === String(artist.id)));
+        if (missing) throw Object.assign(new Error('No playable previews were found for {artist}. Remove them from this mix or try again later.'), { values: { artist: missing.name } });
+      }
+      if (!tracks.length) throw new Error('No songs found. Try another artist.');
       const next = makeQuestions(tracks, {
-        balanced: mode === 'wishlist'
+        balanced: mode !== 'artist'
       });
       setQuizConfig({
         mode,
         label: mode === 'wishlist' ? 'Your wishlist mix' : mode === 'random' ? 'The random mix' : mode === 'artist' ? selectedArtist.name : selection,
-        artist: mode === 'artist' ? selectedArtist : null
+        artist: mode === 'artist' ? selectedArtist : null,
+        genreArtists: mode === 'playlist' ? [...selectedGenreArtists] : undefined
       });
       if (mode === 'artist') setSelection(selectedArtist.name);
       setQuestions(next);
@@ -344,7 +361,7 @@ function App() {
             background: i / 49 < elapsed / 10 ? '#e97250' : '#dcd7ce'
           }} />)}</div><div className="player-controls"><button className="volume-button" aria-label={muted ? t("Unmute") : t("Mute")} onClick={() => setMuted(!muted)}>{muted ? <VolumeX size={19} /> : <Volume2 size={19} />}</button><button className="play-button" onClick={toggleAudio} disabled={answered.current} aria-label={active ? t("Pause clip") : t("Play 10-second clip")}>{active ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}</button><span className="time-display">{String(Math.floor(elapsed)).padStart(2, '0')} {t("/ 10s")}</span></div>{audioError ? <p className="audio-error" role="alert">{t(audioError)}</p> : <p className="player-hint">{elapsed >= 10 ? t("Got it? Choose your answer, or replay the clip.") : active ? t("Listen closely. You’ve got this.") : t("Press play to hear your 10-second clue.")}</p>}</div><div className="answer-grid">{question.options.map((option, i) => <AnswerOption key={option.id} option={option} index={i} chosen={answers[round]} correctTitle={question.title} multiArtist={quizConfig.mode !== 'artist'} onChoose={choose} />)}</div><div className="quiz-bottom" aria-live="polite">{answers[round] ? <span className={answers[round].correct ? 'feedback-correct' : 'feedback-wrong'}>{answers[round].correct ? t("Nice ear! That’s the one.") : t("It was “{song}”.", { song: question.title })} {round === 9 ? t("Your results are coming up…") : t("Next song coming up…")}</span> : <><span>{t("Use keys")} <kbd>1</kbd>–<kbd>4</kbd> {t("to choose an answer")}</span><button className="text-button" onClick={() => choose(null)}>{t("Skip this song")} <ArrowRight size={14} /></button></>}</div></main>}
 
-    {view === 'results' && <main className="results-page container"><div className="result-hero"><span className="result-trophy"><Trophy size={35} /></span><div className="eyebrow">{t("THAT’S A WRAP")}</div><h1>{score >= 8 ? t("You know your music.") : score >= 5 ? t("You’ve got a good ear.") : t("Every listen is a discovery.")}</h1><p>{score >= 8 ? t("Consider those bragging rights officially earned.") : t("The best part? There’s always another song.")}</p><div className="result-score"><strong>{score}<span>/ 10</span></strong><span>{t("songs guessed correctly")}</span></div><div className="result-actions"><button className="primary" onClick={() => openMode(quizConfig.mode, quizConfig.artist || quizConfig.label)}><RotateCcw size={17} /> {t("Play again")}</button><button className="secondary" onClick={home}>{t("Discover more quizzes")} <ArrowUpRight size={17} /></button></div></div><div className="result-list-heading"><h2>{t("Your track record")}</h2><span>{score * 10}{t("% accuracy ·")} {quizLabel}</span></div><div className="result-list">{answers.map((answer, i) => <div className="result-row" key={answer.id}><span className="track-index">{String(i + 1).padStart(2, '0')}</span><img src={answer.artwork} alt="" /><div className="track-info"><strong>{answer.title}</strong><span>{answer.artist}</span>{!answer.correct && <small>{t("Your answer:")} {answer.choice || t("Skipped")}</small>}</div><span className={`result-status ${answer.correct ? 'yes' : 'no'}`}>{answer.correct ? <Check size={17} /> : <X size={17} />}<span>{answer.correct ? t("Got it") : answer.choice ? t("Missed it") : t("Skipped")}</span></span><a href={answer.url} target="_blank" rel="noreferrer" className="track-link" aria-label={t("Listen to {song} on Apple Music", { song: answer.title })}><ArrowUpRight size={18} /></a></div>)}</div><p className="attribution">{t("Song previews provided courtesy of iTunes. Discover the full tracks on Apple Music using the links above.")}</p></main>}
+    {view === 'results' && <main className="results-page container"><div className="result-hero"><span className="result-trophy"><Trophy size={35} /></span><div className="eyebrow">{t("THAT’S A WRAP")}</div><h1>{score >= 8 ? t("You know your music.") : score >= 5 ? t("You’ve got a good ear.") : t("Every listen is a discovery.")}</h1><p>{score >= 8 ? t("Consider those bragging rights officially earned.") : t("The best part? There’s always another song.")}</p><div className="result-score"><strong>{score}<span>/ 10</span></strong><span>{t("songs guessed correctly")}</span></div><div className="result-actions"><button className="primary" onClick={() => openMode(quizConfig.mode, quizConfig.artist || quizConfig.label, quizConfig.genreArtists)}><RotateCcw size={17} /> {t("Play again")}</button><button className="secondary" onClick={home}>{t("Discover more quizzes")} <ArrowUpRight size={17} /></button></div></div><div className="result-list-heading"><h2>{t("Your track record")}</h2><span>{score * 10}{t("% accuracy ·")} {quizLabel}</span></div><div className="result-list">{answers.map((answer, i) => <div className="result-row" key={answer.id}><span className="track-index">{String(i + 1).padStart(2, '0')}</span><img src={answer.artwork} alt="" /><div className="track-info"><strong>{answer.title}</strong><span>{answer.artist}</span>{!answer.correct && <small>{t("Your answer:")} {answer.choice || t("Skipped")}</small>}</div><span className={`result-status ${answer.correct ? 'yes' : 'no'}`}>{answer.correct ? <Check size={17} /> : <X size={17} />}<span>{answer.correct ? t("Got it") : answer.choice ? t("Missed it") : t("Skipped")}</span></span><a href={answer.url} target="_blank" rel="noreferrer" className="track-link" aria-label={t("Listen to {song} on Apple Music", { song: answer.title })}><ArrowUpRight size={18} /></a></div>)}</div><p className="attribution">{t("Song previews provided courtesy of iTunes. Discover the full tracks on Apple Music using the links above.")}</p></main>}
 
     <footer className="footer container"><a className="footer-brand" href="#" onClick={e => {
         e.preventDefault();
@@ -370,12 +387,29 @@ function App() {
             setError('');
           }} wishlist={wishlist} onToggle={toggleWishlist} disabled={loading} />}
         {mode === 'artist' && wishlistMessage && <p className="wishlist-message" role="status">{t(wishlistMessage)}</p>}
-        {mode === 'playlist' && <div className="genre-options">{Object.keys(GENRES).map((genre, i) => <button disabled={loading} className={selection === genre ? 'selected' : ''} key={genre} onClick={() => setSelection(genre)}><span>{['✳', '✦', '♫', 'ϟ', '◉', '↺'][i]}</span>{t(genre)}{selection === genre && <Check size={16} />}</button>)}</div>}
+        {mode === 'playlist' && <>
+          <div className="genre-options">{Object.keys(GENRES).map((genre, i) => <button disabled={loading} className={selection === genre ? 'selected' : ''} key={genre} onClick={() => selectGenre(genre)}><span className="genre-symbol">{['✳', '✦', '♫', 'ϟ', '◉', '↺', '★', '♬', '♭', '☀', '♜', '☼', '⚡', '♡', '✪'][i]}</span><span className="genre-option-copy"><span>{t(genre)}</span><small>{t('{count} artists', { count: GENRES[genre].length })}</small></span>{selection === genre && <Check size={16} />}</button>)}</div>
+          <details className="genre-lineup" open key={selection}>
+            <summary>{t('Artist lineup')} <span>{t('{count} artists', { count: GENRES[selection].length })}</span></summary>
+            <p>{t('Choose a few artists or select them all. Each quiz plays 10 songs from your selection.')}</p>
+            <div className="genre-selection-tools">
+              <label><input type="checkbox" checked={selectedGenreArtists.size === GENRES[selection].length} ref={element => { if (element) element.indeterminate = selectedGenreArtists.size > 0 && selectedGenreArtists.size < GENRES[selection].length; }} disabled={loading} onChange={event => setSelectedGenreArtists(new Set(event.target.checked ? GENRES[selection] : []))}/>{t('Select all artists')}</label>
+              <button type="button" disabled={loading || !selectedGenreArtists.size} onClick={() => setSelectedGenreArtists(new Set())}>{t('Clear selection')}</button>
+            </div>
+            <p className="genre-selection-count" role="status">{t('{selected} of {total} selected', { selected: selectedGenreArtists.size, total: GENRES[selection].length })}</p>
+            <ol className="genre-artist-list" aria-label={t('Artist lineup')}>{GENRES[selection].map(name => { const artist = featuredArtist(name); return <li key={artist.id} className={selectedGenreArtists.has(name) ? 'genre-artist-selected' : ''}>
+              <label className="genre-artist-choice"><input type="checkbox" disabled={loading} checked={selectedGenreArtists.has(name)} onChange={() => toggleGenreArtist(name)}/><span>{name}</span></label>
+              <button className="genre-solo-button" disabled={loading} aria-label={t('Play solo quiz for {artist}', { artist: name })} onClick={() => openMode('artist', artist)}><Play size={12}/></button>
+              <WishlistButton artist={artist} wishlist={wishlist} onToggle={toggleWishlist} disabled={loading}/>
+            </li>; })}</ol>
+          </details>
+          {wishlistMessage && <p className="wishlist-message" role="status">{t(wishlistMessage)}</p>}
+        </>}
         {mode === 'random' && <div className="random-visual"><Disc3 size={75} /><span>{t("GOOD MUSIC.")}<br />{t("NO SPOILERS.")}</span><Sparkles size={27} /></div>}
         {mode === 'wishlist' && <><div className="mix-artists">{wishlist.map(artist => <span key={artist.id}><Mic2 size={13} />{artist.name}</span>)}</div>{!wishlist.length && <p className="wishlist-message">{t("Your wishlist is empty. Save an artist to build your mix.")}</p>}{wishlist.length > 10 && <p className="wishlist-message">{t("Each quiz picks up to 10 artists from your wishlist. Play again for a fresh lineup.")}</p>}<button disabled={loading} className="text-button" onClick={openWishlist}>{t("Edit artist wishlist")} <ArrowUpRight size={14} /></button></>}
         <div className="setup-meta"><span><Disc3 size={15} /> {t("10 songs")}</span><span><Clock3 size={15} /> {t("10-second clips")}</span><span><Headphones size={15} /> {t("Sound on")}</span></div>
         {error && <div className="error-message" role="alert">{t(error)}</div>}
-        <button className="primary full-width" onClick={startQuiz} disabled={loading || mode === 'artist' && !selectedArtist || mode === 'wishlist' && !wishlist.length}>{loading ? <><LoaderCircle className="spin" size={18} /> {t("Finding your tracks…")}</> : <>{t("Start the quiz")} <ArrowRight size={18} /></>}</button>
+        <button className="primary full-width" onClick={startQuiz} disabled={loading || mode === 'artist' && !selectedArtist || mode === 'wishlist' && !wishlist.length || mode === 'playlist' && !selectedGenreArtists.size}>{loading ? <><LoaderCircle className="spin" size={18} /> {t("Finding your tracks…")}</> : <>{t("Start the quiz")} <ArrowRight size={18} /></>}</button>
         <small className="setup-footnote">{t("No timer on your answer. Take a breath and trust your ears.")}</small>
       </>}
       {modal === 'wishlist' && <>

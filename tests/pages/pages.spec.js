@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { FEATURED_ARTISTS } from '../../src/featured-artists.js';
+import { GENRES } from '../../src/genre-catalog.js';
 
 const artists = [{ artistId: 101, artistName: 'Adele', primaryGenreName: 'Pop' }, { artistId: 202, artistName: 'Aurora', primaryGenreName: 'Alternative' }];
 function songs(artist) {
@@ -17,6 +18,7 @@ function songs(artist) {
 function catalog(url) {
   const query = new URL(url).searchParams;
   if (query.get('entity') === 'musicArtist') return { results: artists.filter(a => a.artistName.toLowerCase().includes(query.get('term').toLowerCase())) };
+  if (query.get('id')?.includes(',')) return { results: query.get('id').split(',').flatMap(id => catalog(`https://itunes.apple.com/lookup?id=${id}`).results) };
   const featured = FEATURED_ARTISTS.find(a => String(a.id) === query.get('id'));
   const artist = artists.find(a => String(a.artistId) === query.get('id')) || (featured && { artistId: featured.id, artistName: featured.name }) || { artistId: 303, artistName: query.get('term') };
   return { results: songs(artist) };
@@ -130,12 +132,32 @@ test('UA language persists and translated playlists work under a repository path
   await expect(page.locator('html')).toHaveAttribute('lang', 'uk');
   await page.getByRole('button', { name: /Знайди свою хвилю/ }).click();
   await page.getByRole('button', { name: /Класика року/ }).click();
-  const request = page.waitForRequest(req => req.url().startsWith('https://itunes.apple.com/lookup?') && new URL(req.url()).searchParams.get('id') === '3296287');
+  const request = page.waitForRequest(req => req.url().startsWith('https://itunes.apple.com/lookup?') && new URL(req.url()).searchParams.get('id')?.split(',').length === 10);
   await page.getByRole('button', { name: 'Почати вікторину' }).click();
   await request;
   await expect(page.getByText('РАУНД 1 ІЗ 10')).toBeVisible();
   await expect(page.locator('.quiz-top')).toContainText('Класика року');
   await expect(page.locator('.answer-artist')).toHaveCount(4);
+});
+
+test('genre picker exposes fifteen artist lineups, supports saving artists, and batches the selected genre', async ({ page }) => {
+  await page.goto('/music-quiz/');
+  await page.getByRole('button', { name: /Find your frequency/ }).click();
+  await expect(page.locator('.genre-options>button')).toHaveCount(15);
+  await page.getByRole('button', { name: /K-pop/ }).click();
+  await expect(page.locator('.genre-artist-list>li')).toHaveCount(30);
+  await expect(page.locator('.genre-artist-list')).toContainText('BTS');
+  await page.getByRole('button', { name: 'Save BTS to wishlist', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Remove BTS from wishlist', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const request = page.waitForRequest(req => req.url().startsWith('https://itunes.apple.com/lookup?'));
+  await page.getByRole('button', { name: 'Start the quiz' }).click();
+  const url = new URL((await request).url());
+  const selectedIds = url.searchParams.get('id').split(',').map(Number);
+  const allowedIds = new Set(FEATURED_ARTISTS.filter(a => GENRES['K-pop'].includes(a.name)).map(a => a.id));
+  expect(selectedIds.length).toBe(10);
+  expect(selectedIds.every(id => allowedIds.has(id))).toBe(true);
+  await expect(page.getByText('ROUND 1 OF 10')).toBeVisible();
+  await expect(page.locator('.quiz-top')).toContainText('K-pop');
 });
 
 test('older iOS timeout APIs and Safari DOMException failures still recover through callbacks', async ({ page }) => {
@@ -245,4 +267,39 @@ test('mobile search HTTP 403 still allows featured artists and all built-in quiz
   await page.getByRole('button', { name: 'Start the quiz' }).click();
   await expect(page.getByText('ROUND 1 OF 10')).toBeVisible();
   expect(searchRequests).toBe(1);
+});
+
+test('Modern rock lets players select a subset or all artists and preserves the subset for replay', async ({ page }) => {
+  await page.goto('/music-quiz/');
+  await page.getByRole('button', { name: /Find your frequency/ }).click();
+  await page.getByRole('button', { name: /Modern rock/ }).click();
+  await expect(page.locator('.genre-artist-list>li')).toHaveCount(31);
+  await expect(page.locator('.genre-artist-list input:checked')).toHaveCount(31);
+  await expect(page.getByRole('checkbox', { name: 'Select all artists' })).toBeChecked();
+  await page.getByRole('button', { name: 'Clear selection' }).click();
+  await expect(page.locator('.genre-artist-list input:checked')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start the quiz' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'Muse', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Foo Fighters', exact: true }).check();
+  await expect(page.getByText('2 of 31 selected')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Select all artists' })).toHaveJSProperty('indeterminate', true);
+  await page.screenshot({ path: `test-results/modern-rock-selection-${test.info().project.name}.png` });
+  const request = page.waitForRequest(req => req.url().startsWith('https://itunes.apple.com/lookup?'));
+  await page.getByRole('button', { name: 'Start the quiz' }).click();
+  const selected = new URL((await request).url()).searchParams.get('id').split(',').map(Number);
+  expect(selected).toEqual([1093360, 6906197]);
+  for (let round = 1; round <= 10; round++) {
+    await expect(page.getByText(`ROUND ${round} OF 10`)).toBeVisible();
+    const choices = await page.locator('.answer-artist').allTextContents();
+    expect(choices.every(name => name === 'Muse' || name === 'Foo Fighters')).toBe(true);
+    await page.getByRole('button', { name: 'Skip this song' }).click();
+  }
+  await expect(page.getByRole('heading', { name: 'Your track record' })).toBeVisible();
+  await page.getByRole('button', { name: 'Play again', exact: true }).click();
+  await expect(page.getByText('2 of 31 selected')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Muse', exact: true })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Foo Fighters', exact: true })).toBeChecked();
+  await page.getByRole('checkbox', { name: 'Select all artists' }).check();
+  await expect(page.locator('.genre-artist-list input:checked')).toHaveCount(31);
+  await expect(page.getByText('31 of 31 selected')).toBeVisible();
 });

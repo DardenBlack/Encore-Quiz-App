@@ -116,9 +116,9 @@ test('catalog search selects a canonical artist for a solo quiz, with empty resu
 test('wishlist persists, can remove artists, starts solo quizzes and makes a balanced ten-song mix', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route('**/api/tracks?**', route => {
-    const artistId = Number(new URL(route.request().url()).searchParams.get('artistId'));
-    const artist = artists.find(a => a.id === artistId);
-    return route.fulfill({ json: tracks.map((t, i) => ({ ...t, id: artistId * 100 + i, artistId, artist: artist.name, title: `${artist.name} Song ${i}`, preview: `https://example.com/${artistId * 100 + i}.m4a` })) });
+    const query = new URL(route.request().url()).searchParams;
+    const ids = (query.get('artistIds') || query.get('artistId')).split(',').map(Number);
+    return route.fulfill({ json: ids.flatMap(artistId => { const artist = artists.find(a => a.id === artistId); return tracks.map((t, i) => ({ ...t, id: artistId * 100 + i, artistId, artist: artist.name, title: `${artist.name} Song ${i}`, preview: `https://example.com/${artistId * 100 + i}.m4a` })); }) });
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Artist wishlist, 0 saved' }).click();

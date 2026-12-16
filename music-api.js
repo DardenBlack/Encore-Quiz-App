@@ -32,10 +32,12 @@ export function createMusicRouter(fetchMusic = fetch) {
   router.get('/tracks', async (req, res) => {
     const artist = typeof req.query.artist === 'string' ? req.query.artist.trim().slice(0, 100) : '';
     const artistId = typeof req.query.artistId === 'string' ? req.query.artistId : '';
+    const artistIds = typeof req.query.artistIds === 'string' ? req.query.artistIds.split(',') : null;
+    if (req.query.artistIds !== undefined && (!artistIds || artistIds.length < 1 || artistIds.length > 10 || artistIds.some(id => !/^[1-9]\d{0,14}$/.test(id)))) return res.status(400).json({ error: 'Choose between one and ten valid artists.' });
     if (req.query.artistId !== undefined && !/^[1-9]\d{0,14}$/.test(artistId)) return res.status(400).json({ error: 'Choose a valid artist from the search results.' });
-    if (!artistId && !artist) return res.status(400).json({ error: 'Choose an artist first.' });
+    if (!artistIds && !artistId && !artist) return res.status(400).json({ error: 'Choose an artist first.' });
     try {
-      const selected = artistId ? { id: artistId } : artist;
+      const selected = artistIds ? [...new Set(artistIds)].map(id => ({ id })) : artistId ? { id: artistId } : artist;
       const { endpoint, params } = trackRequest(selected);
       const data = await load(endpoint, params);
       res.json(normalizeTracks(data, selected));

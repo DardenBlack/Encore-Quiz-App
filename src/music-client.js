@@ -31,7 +31,8 @@ export async function searchArtists(query, { signal } = {}) {
 
 export async function getTracks(artist) {
   if (typeof artist === 'string') artist = featuredArtist(artist) || artist;
-  if (import.meta.env.DEV || hostedApi) return localRequest(`tracks?${typeof artist === 'object' ? `artistId=${artist.id}` : `artist=${encodeURIComponent(artist)}`}`);
+  if (Array.isArray(artist)) artist = artist.map(a => typeof a === 'string' ? featuredArtist(a) : a);
+  if (import.meta.env.DEV || hostedApi) return localRequest(`tracks?${Array.isArray(artist) ? `artistIds=${artist.map(a => a.id).join(',')}` : typeof artist === 'object' ? `artistId=${artist.id}` : `artist=${encodeURIComponent(artist)}`}`);
   const { endpoint, params } = trackRequest(artist);
   return normalizeTracks(await remoteCatalog(endpoint, params), artist);
 }

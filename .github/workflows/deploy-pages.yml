@@ -27,6 +27,8 @@ jobs:
       - run: npm test
       - name: Install test browser
         run: npx playwright install --with-deps chromium webkit
+      - name: Test browser requests through the local API
+        run: npm run test:integration
       - name: Build and test the static site
         run: npm run test:pages
       - name: Build deployment with the configured music proxy

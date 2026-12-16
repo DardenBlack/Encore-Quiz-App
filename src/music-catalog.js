@@ -4,6 +4,7 @@ export function artistSearchParams(term) {
 }
 
 export function trackRequest(artist) {
+  if (Array.isArray(artist)) return { endpoint: 'lookup', params: new URLSearchParams({ id: artist.map(a => a.id).sort((a, b) => a - b).join(','), entity: 'song', limit: '20', country: 'US' }) };
   return typeof artist === 'object'
     ? { endpoint: 'lookup', params: new URLSearchParams({ id: String(artist.id), entity: 'song', limit: '200', country: 'US' }) }
     : { endpoint: 'search', params: new URLSearchParams({ term: artist, entity: 'song', attribute: 'artistTerm', limit: '50', country: 'US', media: 'music' }) };
@@ -20,5 +21,6 @@ export function normalizeArtists(data) {
 }
 
 export function normalizeTracks(data, artist) {
-  return results(data).filter(t => t.previewUrl && t.trackName && t.artistName && (typeof artist === 'object' ? String(t.artistId) === String(artist.id) : t.artistName.toLowerCase().includes(artist.toLowerCase()))).map(t => ({ id: t.trackId, artistId: t.artistId, title: t.trackName, artist: t.artistName, preview: t.previewUrl, artwork: t.artworkUrl100?.replace('100x100bb', '300x300bb'), url: t.trackViewUrl }));
+  const allowed = Array.isArray(artist) ? new Set(artist.map(a => String(a.id))) : null;
+  return results(data).filter(t => t.previewUrl && t.trackName && t.artistName && (allowed ? allowed.has(String(t.artistId)) : typeof artist === 'object' ? String(t.artistId) === String(artist.id) : t.artistName.toLowerCase().includes(artist.toLowerCase()))).map(t => ({ id: t.trackId, artistId: t.artistId, title: t.trackName, artist: t.artistName, preview: t.previewUrl, artwork: t.artworkUrl100?.replace('100x100bb', '300x300bb'), url: t.trackViewUrl }));
 }
