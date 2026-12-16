@@ -5,7 +5,7 @@ function storage() {
   const values = new Map();
   return { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) };
 }
-const catalog = { results: [{ artistId: 42, artistName: 'Example Artist', trackId: 1, trackName: 'Example Song', previewUrl: 'https://example.com/1.m4a', unusedProviderField: 'not needed' }] };
+const catalog = { results: [{ artistId: 42, artistName: 'Example Artist', collectionId: 1775387483, collectionName: 'Alan Wake 2 (Original Soundtrack)', trackId: 1, trackName: 'Example Song', previewUrl: 'https://example.com/1.m4a', unusedProviderField: 'not needed' }] };
 function stubStorage(context, value) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value });
@@ -24,6 +24,8 @@ test('identical in-flight requests share one provider call and metadata survives
   const reloaded = await import('../src/catalog-request.js?reloaded-page');
   const cached = await reloaded.requestCatalog(url);
   assert.equal(cached.results[0].trackName, 'Example Song');
+  assert.equal(cached.results[0].collectionId, 1775387483);
+  assert.equal(cached.results[0].collectionName, 'Alan Wake 2 (Original Soundtrack)');
   assert.equal(cached.results[0].unusedProviderField, undefined);
   assert.equal(fetch.mock.callCount(), 1);
 });

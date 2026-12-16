@@ -2,6 +2,8 @@ import { artistSearchParams, trackRequest, normalizeArtists, normalizeTracks } f
 
 import { requestCatalog, LIBRARY_ERROR as libraryError } from './catalog-request';
 import { FEATURED_ARTISTS, featuredArtist } from './featured-artists';
+import { gameSoundtrack } from './game-soundtracks';
+import { soundtrackRequest, normalizeSoundtracks } from './game-catalog';
 const hostedApi = import.meta.env.VITE_MUSIC_API_BASE?.replace(/\/+$/, '');
 
 function remoteCatalog(endpoint, params, signal) {
@@ -30,6 +32,15 @@ export async function searchArtists(query, { signal } = {}) {
 }
 
 export async function getTracks(artist) {
+  const selected = (Array.isArray(artist) ? artist : [artist]).map(item => (typeof item === 'string' ? featuredArtist(item) || gameSoundtrack(item) : gameSoundtrack(item?.id)) || item);
+  const games = selected.filter(item => item?.kind === 'game');
+  if (games.length) {
+    const music = selected.filter(item => item?.kind !== 'game');
+    const gameTracks = import.meta.env.DEV || hostedApi
+      ? localRequest(`soundtracks?gameIds=${encodeURIComponent(games.map(game => game.id).join(','))}`)
+      : remoteCatalog('lookup', soundtrackRequest(games)).then(data => normalizeSoundtracks(data, games));
+    return (await Promise.all([gameTracks, music.length ? getTracks(music.length === 1 ? music[0] : music) : []])).flat();
+  }
   if (typeof artist === 'string') artist = featuredArtist(artist) || artist;
   if (Array.isArray(artist)) artist = artist.map(a => typeof a === 'string' ? featuredArtist(a) : a);
   if (import.meta.env.DEV || hostedApi) return localRequest(`tracks?${Array.isArray(artist) ? `artistIds=${artist.map(a => a.id).join(',')}` : typeof artist === 'object' ? `artistId=${artist.id}` : `artist=${encodeURIComponent(artist)}`}`);

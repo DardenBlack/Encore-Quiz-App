@@ -1,6 +1,15 @@
 export const LANGUAGE_KEY = 'encore-language';
 
 export const ukrainian = {
+  "Video game OST": "Саундтреки відеоігор",
+  "{count} games": "{count} ігор",
+  "Game lineup": "Добірка ігор",
+  "Choose a few games or select them all. Guess 10 tracks from their original soundtracks.": "Вибери кілька ігор або всі одразу. Вгадай 10 композицій з їхніх оригінальних саундтреків.",
+  "Select all games": "Вибрати всі ігри",
+  "Select at least one game for your quiz.": "Вибери принаймні одну гру для вікторини.",
+  "Choose between one and ten valid games.": "Вибери від однієї до десяти ігор зі списку.",
+  "Music by {composer}": "Музика: {composer}",
+
   'Language': 'Мова',
   'Encore home': 'На головну Encore',
   'Main navigation': 'Головна навігація',

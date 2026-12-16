@@ -1,21 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { GAME_GENRE, gameSoundtrack } from '../src/game-soundtracks.js';
 import { GENRES } from '../src/genre-catalog.js';
 import { FEATURED_ARTISTS, featuredArtist } from '../src/featured-artists.js';
 import { trackRequest, normalizeTracks } from '../src/music-catalog.js';
 import { translate } from '../src/translations.js';
 
-test('all fifteen explicit genre lineups have around thirty unique, identified artists and Ukrainian labels', () => {
-  assert.equal(Object.keys(GENRES).length, 15);
+test('all sixteen explicit genre lineups have around thirty unique, identified artists and Ukrainian labels', () => {
+  assert.equal(Object.keys(GENRES).length, 16);
   assert.equal(new Set(FEATURED_ARTISTS.map(a => a.id)).size, FEATURED_ARTISTS.length);
   for (const [genre, names] of Object.entries(GENRES)) {
     const expected = genre === 'Modern rock' ? 31 : 30;
     assert.equal(names.length, expected, genre);
     assert.equal(new Set(names).size, expected, genre);
-    const artists = names.map(featuredArtist);
+    const artists = names.map(name => genre === GAME_GENRE ? gameSoundtrack(name) : featuredArtist(name));
     assert.equal(new Set(artists.map(a => a.id)).size, expected, genre);
     for (const artist of artists) {
-      assert.ok(Number.isSafeInteger(artist.id) && artist.id > 0, artist.name);
+      if (genre === GAME_GENRE) assert.ok(artist.collectionIds.every(Number.isSafeInteger), artist.name);
+      else assert.ok(Number.isSafeInteger(artist.id) && artist.id > 0, artist.name);
       assert.ok(artist.genre, artist.name);
     }
     assert.notEqual(translate('ua', genre), genre);

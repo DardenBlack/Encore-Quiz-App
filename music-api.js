@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { artistSearchParams, trackRequest, normalizeArtists, normalizeTracks } from './src/music-catalog.js';
+import { gameSoundtrack } from './src/game-soundtracks.js';
+import { soundtrackRequest, normalizeSoundtracks } from './src/game-catalog.js';
 
 export function createMusicRouter(fetchMusic = fetch) {
   const router = Router();
@@ -26,6 +28,18 @@ export function createMusicRouter(fetchMusic = fetch) {
       res.json(normalizeArtists(data));
     } catch {
       res.status(502).json({ error: 'Artist search is unavailable right now. Please try again.' });
+    }
+  });
+
+  router.get('/soundtracks', async (req, res) => {
+    const ids = typeof req.query.gameIds === 'string' ? req.query.gameIds.split(',') : [];
+    const games = [...new Set(ids)].map(gameSoundtrack);
+    if (!ids.length || ids.length > 10 || games.some(game => !game)) return res.status(400).json({ error: 'Choose between one and ten valid games.' });
+    try {
+      const data = await load('lookup', soundtrackRequest(games));
+      res.json(normalizeSoundtracks(data, games));
+    } catch {
+      res.status(502).json({ error: 'The music library is taking a break. Please try again in a moment.' });
     }
   });
 

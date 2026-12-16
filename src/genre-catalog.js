@@ -1,5 +1,7 @@
 // Explicit genre lineups with canonical artist names verified through Apple's lookup API.
+import { GAME_GENRE, GAME_SOUNDTRACKS } from './game-soundtracks.js';
 export const GENRES = {
+  [GAME_GENRE]: GAME_SOUNDTRACKS.map(game => game.name),
   "Pop hits": [
     "Taylor Swift",
     "Dua Lipa",

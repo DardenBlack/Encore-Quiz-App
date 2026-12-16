@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { createMusicRouter } from '../music-api.js';
+import { GAME_SOUNDTRACKS } from '../src/game-soundtracks.js';
+import { soundtrackSongs } from './soundtrack-fixture.js';
 
 async function withApi(fetchMusic, run) {
   const app = express();
@@ -11,6 +13,29 @@ async function withApi(fetchMusic, run) {
   try { await run(`http://127.0.0.1:${server.address().port}`); }
   finally { await new Promise(resolve => server.close(resolve)); }
 }
+test('soundtrack API validates game IDs and looks up only their official albums', async () => {
+  const games = GAME_SOUNDTRACKS.slice(0, 2);
+  let calls = 0;
+  await withApi(async url => {
+    calls++;
+    const params = new URL(url).searchParams;
+    assert.equal(new URL(url).pathname, '/lookup');
+    assert.deepEqual(new Set(params.get('id').split(',').map(Number)), new Set(games.flatMap(game => game.collectionIds)));
+    return { ok: true, json: async () => ({ results: GAME_SOUNDTRACKS.slice(0, 3).flatMap(game => soundtrackSongs(game.collectionIds[0])) }) };
+  }, async base => {
+    for (const suffix of ['', '?gameIds=', '?gameIds=game:unknown', '?gameIds=1775387483', `?gameIds=${Array(11).fill(games[0].id).join(',')}`]) {
+      assert.equal((await fetch(`${base}/api/soundtracks${suffix}`)).status, 400);
+    }
+    assert.equal(calls, 0);
+    const response = await fetch(`${base}/api/soundtracks?gameIds=${games.map(game => game.id).join(',')}`);
+    assert.equal(response.status, 200);
+    const tracks = await response.json();
+    assert.equal(tracks.length, 32);
+    assert.deepEqual(new Set(tracks.map(track => track.artistId)), new Set(games.map(game => game.id)));
+    await fetch(`${base}/api/soundtracks?gameIds=${games.map(game => game.id).join(',')}`);
+    assert.equal(calls, 1);
+  });
+});
 test('artist search forwards the query, returns canonical IDs, and caches results', async () => {
   let calls = 0;
   await withApi(async url => {

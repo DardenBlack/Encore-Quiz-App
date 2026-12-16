@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { FEATURED_ARTISTS } from '../../src/featured-artists.js';
+import { soundtrackSongs } from '../soundtrack-fixture.js';
 import { GENRES } from '../../src/genre-catalog.js';
+import { completeGameQuiz } from '../game-quiz-flow.js';
 
 const artists = [{ artistId: 101, artistName: 'Adele', primaryGenreName: 'Pop' }, { artistId: 202, artistName: 'Aurora', primaryGenreName: 'Alternative' }];
 function songs(artist) {
@@ -19,6 +21,8 @@ function catalog(url) {
   const query = new URL(url).searchParams;
   if (query.get('entity') === 'musicArtist') return { results: artists.filter(a => a.artistName.toLowerCase().includes(query.get('term').toLowerCase())) };
   if (query.get('id')?.includes(',')) return { results: query.get('id').split(',').flatMap(id => catalog(`https://itunes.apple.com/lookup?id=${id}`).results) };
+  const soundtrack = soundtrackSongs(Number(query.get('id')));
+  if (soundtrack.length) return { results: soundtrack };
   const featured = FEATURED_ARTISTS.find(a => String(a.id) === query.get('id'));
   const artist = artists.find(a => String(a.artistId) === query.get('id')) || (featured && { artistId: featured.id, artistName: featured.name }) || { artistId: 303, artistName: query.get('term') };
   return { results: songs(artist) };
@@ -36,6 +40,18 @@ test.beforeEach(async ({ page }) => {
       load() {}
     };
   });
+});
+
+test('game OST selections complete, replay, and persist on GitHub Pages', async ({ page }) => completeGameQuiz({ page }, '/music-quiz/'));
+
+test('game genre and selection controls are translated to Ukrainian', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('encore-language', 'ua'));
+  await page.goto('/music-quiz/');
+  await page.getByRole('button', { name: /Знайди свою хвилю/ }).click();
+  await page.getByRole('button', { name: /Саундтреки відеоігор/ }).click();
+  await expect(page.getByRole('checkbox', { name: 'Вибрати всі ігри' })).toBeChecked();
+  await expect(page.locator('.genre-lineup summary')).toContainText('Добірка ігор');
+  await expect(page.getByRole('checkbox', { name: 'Alan Wake 2', exact: true })).toBeVisible();
 });
 
 test('static build renders at a domain root and a repository path with working local assets', async ({ page, request }) => {
@@ -140,10 +156,10 @@ test('UA language persists and translated playlists work under a repository path
   await expect(page.locator('.answer-artist')).toHaveCount(4);
 });
 
-test('genre picker exposes fifteen artist lineups, supports saving artists, and batches the selected genre', async ({ page }) => {
+test('genre picker exposes sixteen lineups, supports saving artists, and batches the selected genre', async ({ page }) => {
   await page.goto('/music-quiz/');
   await page.getByRole('button', { name: /Find your frequency/ }).click();
-  await expect(page.locator('.genre-options>button')).toHaveCount(15);
+  await expect(page.locator('.genre-options>button')).toHaveCount(16);
   await page.getByRole('button', { name: /K-pop/ }).click();
   await expect(page.locator('.genre-artist-list>li')).toHaveCount(30);
   await expect(page.locator('.genre-artist-list')).toContainText('BTS');

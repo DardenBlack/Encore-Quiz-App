@@ -68,7 +68,7 @@ function jsonp(url, signal) {
 
 // Store only catalog metadata, never audio. A small cache survives page refreshes.
 function compact(data) {
-  const fields = ['artistId', 'artistName', 'primaryGenreName', 'artistLinkUrl', 'artistViewUrl', 'trackId', 'trackName', 'previewUrl', 'artworkUrl100', 'trackViewUrl'];
+  const fields = ['artistId', 'artistName', 'primaryGenreName', 'artistLinkUrl', 'artistViewUrl', 'collectionId', 'collectionName', 'trackId', 'trackName', 'previewUrl', 'artworkUrl100', 'trackViewUrl'];
   return { results: data.results.map(item => Object.fromEntries(fields.filter(key => item[key] !== undefined).map(key => [key, item[key]]))) };
 }
 

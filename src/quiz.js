@@ -9,8 +9,9 @@ export function shuffle(items) {
   return result;
 }
 export function songKey(name) { return name.toLowerCase().replace(/\s*[([][^\])]*[\])]\s*/g, '').trim(); }
+const trackKey = track => track.kind === 'game' ? `${track.artistId}:${songKey(track.title)}` : songKey(track.title);
 export function makeQuestions(tracks, { balanced = false } = {}) {
-  const unique = [...new Map(tracks.map(t => [songKey(t.title), t])).values()];
+  const unique = [...new Map(tracks.map(t => [trackKey(t), t])).values()];
   if (unique.length < 10) throw new Error('We couldn’t find 10 playable songs. Try another artist or playlist.');
   let selected = shuffle(unique).slice(0, 10);
   if (balanced) {
@@ -30,7 +31,7 @@ export function makeQuestions(tracks, { balanced = false } = {}) {
   }
   return shuffle(selected).map(track => ({
     ...track,
-    options: shuffle([track, ...shuffle(unique.filter(t => songKey(t.title) !== songKey(track.title))).slice(0, 3)])
+    options: shuffle([track, ...shuffle(unique.filter(t => trackKey(t) !== trackKey(track))).slice(0, 3)])
       .map(({ id, title, artist, artwork }) => ({ id, title, artist, artwork })),
   }));
 }

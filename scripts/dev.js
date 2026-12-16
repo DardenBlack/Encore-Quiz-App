@@ -5,7 +5,7 @@ import path from 'node:path';
 // Watch only server source. Node's general module watcher also sees Vite's
 // temporary config modules and can restart continuously as those are rebuilt.
 const root = process.cwd();
-const serverFiles = new Set(['server.js', 'music-api.js', 'src/music-catalog.js']);
+const serverFiles = new Set(['server.js', 'music-api.js', 'src/music-catalog.js', 'src/game-catalog.js', 'src/game-soundtracks.js']);
 let child;
 let timer;
 let restartPending = false;
